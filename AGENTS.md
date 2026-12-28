@@ -154,6 +154,12 @@ Copy this shape and put it under the matching heading. Lead with the date you fo
 **Actually:** `time.LoadLocation("")` returns UTC with a nil error. A present `"timezone":""` would silently become UTC if the handler only called `LoadLocation`.
 **Do this:** Treat a missing field as UTC. Reject a present empty or whitespace name with 400 before `LoadLocation`.
 
+### 2026-12-28 — Fall-back and partial spring gaps broke next-expect
+
+**Assumed:** Preferring the first copy of a repeated local hour, with an 8-step retry, was enough, and skipping a nonexistent spring time covered every zone.
+**Actually:** During the second pass of the repeated hour, `*`, `*/2`, and `*/5` stayed inside that hour for more than 8 ticks and returned `could not resolve repeated local tick`. A success ping then became HTTP 500. On Lord Howe and Chatham spring days the gap is 30 or 45 minutes, and `gronx` jumped to the next day even when 02:30 still existed.
+**Do this:** If `from` is already in the second pass, resume at the first unique instant after the fold. After a candidate tick, if the zone offset changed, scan forward for an earlier real local time that the schedule matches. Keep skipping times that do not exist.
+
 ### 2026-10 — Demo seed does not reset an existing password
 
 **Assumed:** `DEMO_SEED=true` makes `test@example.com` / `opensentry-demo` work on every boot.
