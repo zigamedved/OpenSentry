@@ -22,7 +22,7 @@ Copy this shape and put it under the matching heading. Lead with the date you fo
 
 **Assumed:** `go get golang.org/x/crypto/bcrypt` would add bcrypt and leave the rest of `go.mod` alone.
 **Actually:** The latest `golang.org/x/crypto` needed Go 1.26, so `go.mod` became `go 1.26.0`. A later `go mod tidy` on that toolchain also added testify, `x/net`, and yaml even though this module does not import them. CI uses `actions/setup-go` with Go 1.22 and fails on a `go 1.26` line.
-**Do this:** Keep `go 1.22.4` and `golang.org/x/crypto v0.32.0`. Do not run a bare `go get` of the latest `x/crypto`. Do not add testify. If `go.mod` moves, put the pin back before pushing.
+**Do this:** Keep `go 1.22.4` and `golang.org/x/crypto v0.32.0`. Do not run a bare `go get` of the latest `x/crypto`. Do not add testify. If `go.mod` moves, put the pin back before pushing. `go mod tidy` on this module also adds testify, `x/net`, and yaml because a dependency's tests import them. Do not run tidy; add only the module you meant to change.
 
 ### 2026-10 — `go build ./cmd` does not produce a binary
 
@@ -141,6 +141,18 @@ Copy this shape and put it under the matching heading. Lead with the date you fo
 **Assumed:** Proxying `/api/` is enough, and `$scheme` is the right value for `X-Forwarded-Proto`.
 **Actually:** The SPA `try_files` fallback answered `/healthz` with `index.html`, so the probe looked healthy when Postgres was down. `$scheme` inside the container is `http` even when the browser used HTTPS, so the session cookie was not marked `Secure`. Without `mime.types`, the built JavaScript was served as `text/plain` and the dashboard stayed blank.
 **Do this:** Give `/healthz` its own proxy location. Forward the incoming `X-Forwarded-Proto` (`$http_x_forwarded_proto`), not `$scheme`. Include the nginx mime types. `/healthz` returns 200 `{"status":"ok"}` only when the database ping works, and 503 when it does not. It is public and not rate limited.
+
+### 2026-12-28 — Cron ticks used the process clock, not a job zone
+
+**Assumed:** `time.Now().UTC()` in the checker meant schedules were already evaluated in UTC, and a per-job zone would be a new feature on top of that.
+**Actually:** `gronx.NextTick` uses `time.Now()` in the process local zone. The checker compares the stored `next_expect` instant with UTC now, so a server whose local zone is not UTC, or a user whose cron runs in `Europe/Ljubljana`, gets `next_expect` shifted by the offset. There was no `timezone` column. `gronx` v1.19.5 also returned the wrong America/New_York tick across the fall-back hour.
+**Do this:** Store an IANA `timezone` on the job, default `UTC`. Evaluate the cron in that location and save `next_expect` as UTC. Import `time/tzdata` so Alpine images can load zones. Reject empty or unknown names with 400. Keep `go 1.22.4`. `gronx` v1.20.18 still reports the second copy of a repeated local hour, so next-expect uses the first occurrence and skips a spring gap.
+
+### 2026-12-28 — `time.LoadLocation("")` is UTC
+
+**Assumed:** An empty timezone string would fail `LoadLocation` and could be treated as omitted.
+**Actually:** `time.LoadLocation("")` returns UTC with a nil error. A present `"timezone":""` would silently become UTC if the handler only called `LoadLocation`.
+**Do this:** Treat a missing field as UTC. Reject a present empty or whitespace name with 400 before `LoadLocation`.
 
 ### 2026-10 — Demo seed does not reset an existing password
 

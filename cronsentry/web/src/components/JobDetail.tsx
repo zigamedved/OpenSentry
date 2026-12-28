@@ -53,6 +53,7 @@ export function JobDetail({ jobId, apiUrl, apiOrigin, onBack, onDelete, onAuthEr
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [schedule, setSchedule] = useState('');
+  const [timezone, setTimezone] = useState('UTC');
   const [graceTime, setGraceTime] = useState(5);
 
   useEffect(() => {
@@ -84,6 +85,7 @@ export function JobDetail({ jobId, apiUrl, apiOrigin, onBack, onDelete, onAuthEr
         setName(loaded.name);
         setDescription(loaded.description || '');
         setSchedule(loaded.schedule);
+        setTimezone(loaded.timezone || 'UTC');
         setGraceTime(loaded.grace_time);
       } catch {
         if (!cancelled) setLoadError('Failed to load job');
@@ -145,6 +147,7 @@ export function JobDetail({ jobId, apiUrl, apiOrigin, onBack, onDelete, onAuthEr
         name,
         description,
         schedule,
+        timezone,
         grace_time: graceTime,
       })));
       if (response.status === 401) {
@@ -198,7 +201,7 @@ export function JobDetail({ jobId, apiUrl, apiOrigin, onBack, onDelete, onAuthEr
           <dl className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <dt className="text-sm text-gray-500">Schedule</dt>
-              <dd className="overflow-x-auto font-mono font-medium text-gray-900">{job.schedule}</dd>
+              <dd className="overflow-x-auto font-mono font-medium text-gray-900">{job.schedule} <span className="font-sans font-normal text-gray-500">{job.timezone || 'UTC'}</span></dd>
             </div>
             <div>
               <dt className="text-sm text-gray-500">Grace</dt>
@@ -327,6 +330,23 @@ export function JobDetail({ jobId, apiUrl, apiOrigin, onBack, onDelete, onAuthEr
                   required
                   className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm"
                 />
+              </div>
+              <div>
+                <label htmlFor="edit-timezone" className="block text-sm font-medium text-gray-700">Time zone</label>
+                <input
+                  id="edit-timezone"
+                  value={timezone}
+                  onChange={(event) => setTimezone(event.target.value)}
+                  required
+                  list="edit-timezone-options"
+                  className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm"
+                />
+                <datalist id="edit-timezone-options">
+                  <option value="UTC" />
+                  <option value="Europe/Ljubljana" />
+                  <option value="Europe/London" />
+                  <option value="America/New_York" />
+                </datalist>
               </div>
               <div>
                 <label htmlFor="edit-grace" className="block text-sm font-medium text-gray-700">Grace time (minutes)</label>

@@ -75,6 +75,9 @@ func TestJobLifecycleMatchesCurrentBehavior(t *testing.T) {
 	if job.Schedule != "0 0 * * *" || job.GraceTime != 15 || job.Status != models.StatusHealthy {
 		t.Fatalf("schedule/status = %s %d %s", job.Schedule, job.GraceTime, job.Status)
 	}
+	if job.Timezone != "UTC" {
+		t.Fatalf("timezone = %q, want UTC for a job that omitted the field", job.Timezone)
+	}
 	if job.UserID != behaviorUserID {
 		t.Fatalf("user_id = %q, want %q", job.UserID, behaviorUserID)
 	}
@@ -186,6 +189,85 @@ func TestJobAPIRejectsInvalidInput(t *testing.T) {
 	unchanged := decodeJob(t, do(t, srv, http.MethodGet, "/api/jobs/"+created.ID, "").Body)
 	if unchanged.Schedule != "0 0 * * *" {
 		t.Fatalf("invalid update changed schedule to %q", unchanged.Schedule)
+	}
+}
+
+func TestJobTimezone(t *testing.T) {
+	srv := newBehaviorServer(t)
+
+	omitted := decodeJob(t, do(t, srv, http.MethodPost, "/api/jobs", `{"name":"utc-default","schedule":"0 0 * * *","grace_time":5}`).Body)
+	if omitted.Timezone != "UTC" {
+		t.Fatalf("omitted timezone = %q", omitted.Timezone)
+	}
+	if omitted.NextExpect.UTC().Hour() != 0 || omitted.NextExpect.UTC().Minute() != 0 {
+		t.Fatalf("UTC default next_expect = %s", omitted.NextExpect.UTC())
+	}
+
+	created := do(t, srv, http.MethodPost, "/api/jobs", `{
+		"name":"ljubljana-backup",
+		"schedule":"0 2 * * *",
+		"timezone":"Europe/Ljubljana",
+		"grace_time":5
+	}`)
+	if created.StatusCode != http.StatusCreated {
+		t.Fatalf("create with timezone = %d %s", created.StatusCode, created.Body)
+	}
+	job := decodeJob(t, created.Body)
+	if job.Timezone != "Europe/Ljubljana" {
+		t.Fatalf("timezone = %q", job.Timezone)
+	}
+	loc, err := time.LoadLocation("Europe/Ljubljana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := job.NextExpect.In(loc)
+	if local.Hour() != 2 || local.Minute() != 0 {
+		t.Fatalf("Ljubljana next_expect local = %s", local)
+	}
+
+	before := decodeJob(t, do(t, srv, http.MethodGet, "/api/jobs/"+job.ID, "").Body)
+	edited := do(t, srv, http.MethodPut, "/api/jobs/"+job.ID, `{"timezone":"America/New_York"}`)
+	if edited.StatusCode != http.StatusOK {
+		t.Fatalf("edit timezone = %d %s", edited.StatusCode, edited.Body)
+	}
+	after := decodeJob(t, edited.Body)
+	if after.Timezone != "America/New_York" {
+		t.Fatalf("edited timezone = %q", after.Timezone)
+	}
+	if after.NextExpect.Equal(before.NextExpect) {
+		t.Fatal("timezone edit left next_expect unchanged")
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nyLocal := after.NextExpect.In(ny)
+	if nyLocal.Hour() != 2 || nyLocal.Minute() != 0 {
+		t.Fatalf("New York next_expect local = %s", nyLocal)
+	}
+	if !after.LastPing.Equal(before.LastPing) {
+		t.Fatal("timezone edit reset last_ping")
+	}
+
+	for _, body := range []string{
+		`{"name":"bad-empty","schedule":"0 0 * * *","timezone":""}`,
+		`{"name":"bad-space","schedule":"0 0 * * *","timezone":"   "}`,
+		`{"name":"bad-name","schedule":"0 0 * * *","timezone":"Not/AZone"}`,
+		`{"name":"bad-local","schedule":"0 0 * * *","timezone":"Local"}`,
+	} {
+		resp := do(t, srv, http.MethodPost, "/api/jobs", body)
+		if resp.StatusCode != http.StatusBadRequest || strings.TrimSpace(resp.Body) != `Invalid timezone: use an IANA name such as Europe/Ljubljana` {
+			t.Fatalf("invalid create %s = %d %q", body, resp.StatusCode, resp.Body)
+		}
+	}
+
+	badEdit := do(t, srv, http.MethodPut, "/api/jobs/"+job.ID, `{"timezone":""}`)
+	if badEdit.StatusCode != http.StatusBadRequest || strings.TrimSpace(badEdit.Body) != `Invalid timezone: use an IANA name such as Europe/Ljubljana` {
+		t.Fatalf("empty timezone edit = %d %q", badEdit.StatusCode, badEdit.Body)
+	}
+	unchanged := decodeJob(t, do(t, srv, http.MethodGet, "/api/jobs/"+job.ID, "").Body)
+	if unchanged.Timezone != "America/New_York" {
+		t.Fatalf("invalid timezone edit saved %q", unchanged.Timezone)
 	}
 }
 

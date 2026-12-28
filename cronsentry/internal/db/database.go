@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 	"github.com/zigamedved/OpenSentry/internal/models"
+	"github.com/zigamedved/OpenSentry/internal/schedule"
 )
 
 // ErrJobNotFound is returned when a job ID does not exist.
@@ -64,7 +65,7 @@ func (d *Database) Close() error {
 
 func scanJobFields(job *models.Job) []any {
 	return []any{
-		&job.ID, &job.Name, &job.Description, &job.Schedule,
+		&job.ID, &job.Name, &job.Description, &job.Schedule, &job.Timezone,
 		&job.GraceTime, &job.LastPing, &job.NextExpect,
 		&job.Status, &job.UserID, &job.CreatedAt, &job.UpdatedAt, &job.PingToken,
 		&job.StartedAt, &job.LastDurationMs, &job.LastBody, &job.WorkspaceID,
@@ -84,7 +85,7 @@ func (d *Database) scanJob(row *sql.Row) (*models.Job, error) {
 }
 
 const jobSelect = `
-	SELECT id, name, description, schedule, grace_time,
+	SELECT id, name, description, schedule, timezone, grace_time,
 	       last_ping, next_expect, status, user_id, created_at, updated_at, ping_token,
 	       started_at, last_duration_ms, last_body, workspace_id
 	FROM jobs
@@ -149,17 +150,21 @@ func (d *Database) CreateJob(job *models.Job) error {
 		}
 	}
 
+	if job.Timezone == "" {
+		job.Timezone = schedule.DefaultTimezone
+	}
+
 	now := time.Now().UTC()
 	job.CreatedAt = now
 	job.UpdatedAt = now
 
 	query := `
-		INSERT INTO jobs (id, name, description, schedule, grace_time,
+		INSERT INTO jobs (id, name, description, schedule, timezone, grace_time,
 		                 last_ping, next_expect, status, user_id, created_at, updated_at, ping_token, workspace_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 	`
 	_, err := d.db.Exec(query,
-		job.ID, job.Name, job.Description, job.Schedule,
+		job.ID, job.Name, job.Description, job.Schedule, job.Timezone,
 		job.GraceTime, job.LastPing, job.NextExpect,
 		job.Status, job.UserID, job.CreatedAt, job.UpdatedAt, job.PingToken, job.WorkspaceID,
 	)
@@ -175,13 +180,13 @@ func (d *Database) UpdateJob(job *models.Job) error {
 
 	query := `
 		UPDATE jobs
-		SET name = $1, description = $2, schedule = $3,
-		grace_time = $4, last_ping = $5, next_expect = $6, 
-		status = $7, updated_at = $8
-		WHERE id = $9 AND user_id = $10
+		SET name = $1, description = $2, schedule = $3, timezone = $4,
+		grace_time = $5, last_ping = $6, next_expect = $7, 
+		status = $8, updated_at = $9
+		WHERE id = $10 AND user_id = $11
 	`
 	result, err := d.db.Exec(query,
-		job.Name, job.Description, job.Schedule,
+		job.Name, job.Description, job.Schedule, job.Timezone,
 		job.GraceTime, job.LastPing, job.NextExpect, job.Status,
 		job.UpdatedAt, job.ID, job.UserID,
 	)

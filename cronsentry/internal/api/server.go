@@ -15,6 +15,7 @@ import (
 	"github.com/zigamedved/OpenSentry/internal/db"
 	"github.com/zigamedved/OpenSentry/internal/models"
 	"github.com/zigamedved/OpenSentry/internal/notifications/integrations"
+	"github.com/zigamedved/OpenSentry/internal/schedule"
 )
 
 type Server struct {
@@ -228,10 +229,11 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 
 func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	var jobRequest struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Schedule    string `json:"schedule"`
-		GraceTime   int    `json:"grace_time"`
+		Name        string  `json:"name"`
+		Description string  `json:"description"`
+		Schedule    string  `json:"schedule"`
+		Timezone    *string `json:"timezone"`
+		GraceTime   int     `json:"grace_time"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&jobRequest); err != nil {
@@ -252,7 +254,17 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nextTick, err := gronx.NextTick(jobRequest.Schedule, true)
+	timezone := schedule.DefaultTimezone
+	if jobRequest.Timezone != nil {
+		normalized, tzErr := schedule.Normalize(*jobRequest.Timezone)
+		if tzErr != nil {
+			http.Error(w, tzErr.Error(), http.StatusBadRequest)
+			return
+		}
+		timezone = normalized
+	}
+
+	nextTick, err := schedule.NextExpect(jobRequest.Schedule, timezone, time.Now(), true)
 	if err != nil {
 		s.logger.Println("Error calculating next tick")
 		http.Error(w, "Error calculating next tick", http.StatusBadRequest)
@@ -274,6 +286,7 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		Name:        jobRequest.Name,
 		Description: jobRequest.Description,
 		Schedule:    jobRequest.Schedule,
+		Timezone:    timezone,
 		GraceTime:   jobRequest.GraceTime,
 		Status:      models.StatusHealthy,
 		LastPing:    time.Now().UTC(),
@@ -402,7 +415,7 @@ func applyStatusChange(job *models.Job, status string) error {
 		return errInvalidStatus
 	}
 	if job.Status == models.StatusPaused && next == models.StatusHealthy {
-		nextTick, err := gronx.NextTick(job.Schedule, true)
+		nextTick, err := schedule.NextExpect(job.Schedule, job.Timezone, time.Now(), true)
 		if err != nil {
 			return err
 		}
@@ -421,12 +434,32 @@ func applyScheduleChange(job *models.Job, newSchedule string) error {
 	scheduleChanged := newSchedule != job.Schedule
 	job.Schedule = newSchedule
 	if scheduleChanged {
-		nextTick, err := gronx.NextTick(newSchedule, true)
-		if err != nil {
+		if err := recomputeNextExpect(job); err != nil {
 			return err
 		}
-		job.NextExpect = nextTick
 	}
+	return nil
+}
+
+func applyTimezoneChange(job *models.Job, newTimezone string) error {
+	normalized, err := schedule.Normalize(newTimezone)
+	if err != nil {
+		return err
+	}
+	if normalized == job.Timezone || (job.Timezone == "" && normalized == schedule.DefaultTimezone) {
+		job.Timezone = normalized
+		return nil
+	}
+	job.Timezone = normalized
+	return recomputeNextExpect(job)
+}
+
+func recomputeNextExpect(job *models.Job) error {
+	nextTick, err := schedule.NextExpect(job.Schedule, job.Timezone, time.Now(), true)
+	if err != nil {
+		return err
+	}
+	job.NextExpect = nextTick
 	return nil
 }
 
@@ -449,6 +482,7 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		Name        *string `json:"name"`
 		Description *string `json:"description"`
 		Schedule    *string `json:"schedule"`
+		Timezone    *string `json:"timezone"`
 		GraceTime   *int    `json:"grace_time"`
 		Status      *string `json:"status"`
 	}
@@ -493,6 +527,12 @@ func (s *Server) handleUpdateJob(w http.ResponseWriter, r *http.Request) {
 		if err := applyScheduleChange(job, *jobRequest.Schedule); err != nil {
 			s.logger.Println("Invalid CRON schedule provided")
 			http.Error(w, "Invalid CRON schedule provided", http.StatusBadRequest)
+			return
+		}
+	}
+	if jobRequest.Timezone != nil {
+		if err := applyTimezoneChange(job, *jobRequest.Timezone); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 	}

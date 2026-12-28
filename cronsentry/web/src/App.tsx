@@ -258,7 +258,7 @@ function App() {
     }
   };
 
-  const handleCreateJob = async (newJob: { name: string; description: string; schedule: string; grace_time: number }) => {
+  const handleCreateJob = async (newJob: { name: string; description: string; schedule: string; timezone: string; grace_time: number }) => {
     try {
       const response = await fetch(`${API_URL}/api/jobs`, {
         method: 'POST',

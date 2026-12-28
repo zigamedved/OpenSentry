@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     name VARCHAR(255) NOT NULL,
     description TEXT,
     schedule VARCHAR(255) NOT NULL,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'UTC',
     grace_time INTEGER NOT NULL DEFAULT 10,
     last_ping TIMESTAMPTZ,
     next_expect TIMESTAMPTZ,
@@ -151,6 +152,9 @@ WHERE active_workspace_id IS NULL
       SELECT 1 FROM workspace_members m
       WHERE m.user_id = users.id AND m.workspace_id = users.id
   );
+
+-- Cron is evaluated in this IANA zone. Existing jobs stay on UTC.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS timezone VARCHAR(64) NOT NULL DEFAULT 'UTC';
 
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(36);
 UPDATE jobs SET workspace_id = user_id WHERE workspace_id IS NULL OR workspace_id = '';
