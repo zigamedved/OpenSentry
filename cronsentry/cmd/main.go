@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/zigamedved/OpenSentry/internal/api"
 	"github.com/zigamedved/OpenSentry/internal/db"

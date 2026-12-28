@@ -64,10 +64,15 @@ curl -X POST http://localhost:8080/api/jobs \
   -d '{
     "name": "Database Backup",
     "description": "Daily database backup job",
-    "schedule": "0 0 * * *",
+    "schedule": "0 2 * * *",
+    "timezone": "Europe/Ljubljana",
     "grace_time": 15
   }'
 ```
+
+`timezone` is an optional IANA name. Omit it and the job stays on `UTC`, which is how existing jobs already ran. The cron expression is evaluated in that zone, and `next_expect` is stored as a UTC instant. An unknown name, or an empty `timezone` field, returns 400.
+
+Daylight saving follows the job zone. A local time that does not exist on the spring-forward day is skipped, so OpenSentry does not expect a ping then and does not raise a false miss. A local time that occurs twice on the fall-back day is expected once, at the first occurrence. After that instant the next expectation is the following match, not the second copy of the same local time, so one run cannot produce two miss alerts.
 
 ### Ping a Job
 
@@ -124,7 +129,7 @@ A limited request returns 429 `Too Many Requests` and `Retry-After: 60`. The cli
    docker compose up -d --build
    ```
 
-3. Open the dashboard at http://localhost:3000 (the API listens on http://localhost:8080) and create an account. Jobs belong to the active workspace. Each job card shows a copyable `POST` curl. That ping URL is a secret, like a password. Do not commit it. Rotate it from the job page when it leaks; the old URL stops working immediately.
+3. Open the dashboard at http://localhost:3000 (the API listens on http://localhost:8080) and create an account. Jobs belong to the active workspace. When you add a job, set the cron schedule and the IANA time zone (the form starts with this browser's zone). The job card and the job page show that zone next to the schedule. Each job card shows a copyable `POST` curl. That ping URL is a secret, like a password. Do not commit it. Rotate it from the job page when it leaks; the old URL stops working immediately.
 
 4. Run the copied ping (or the example below). Refresh the dashboard. The job's last ping time updates and the status stays healthy.
 

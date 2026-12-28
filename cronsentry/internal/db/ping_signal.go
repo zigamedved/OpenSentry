@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/adhocore/gronx"
 	"github.com/google/uuid"
 	"github.com/zigamedved/OpenSentry/internal/models"
+	"github.com/zigamedved/OpenSentry/internal/schedule"
 )
 
 // pingBodyKeep is how many newest events retain a stored body.
@@ -79,7 +79,7 @@ func (d *Database) RecordPingSignal(token, kind, body string, truncated bool) er
 		}
 	case "success":
 		var nextTick time.Time
-		nextTick, err = gronx.NextTickAfter(job.Schedule, now, true)
+		nextTick, err = schedule.NextExpect(job.Schedule, job.Timezone, now, true)
 		if err != nil {
 			tx.Rollback()
 			return fmt.Errorf("error calculating next tick: %w", err)

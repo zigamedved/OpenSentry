@@ -3,6 +3,7 @@ export interface Job {
   name: string;
   description: string;
   schedule: string;
+  timezone: string;
   grace_time: number;
   status: 'healthy' | 'missing' | 'paused';
   ping_token: string;
